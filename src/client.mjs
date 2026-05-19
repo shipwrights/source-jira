@@ -190,6 +190,23 @@ export function createClient({ host, email, token, fetch: fetchImpl = fetch } = 
     },
 
     /**
+     * List statuses for a specific project, grouped by issue type.
+     * Much narrower than /status — only returns statuses actually
+     * configured for this project's workflows.
+     *
+     * Response shape: Array<{ id, name, statuses: StatusObject[] }>
+     * where each StatusObject has { id, name, statusCategory: { name } }.
+     *
+     * @param {string} projectKeyOrId
+     */
+    projectStatuses(projectKeyOrId) {
+      return request(
+        "GET",
+        `/project/${encodeURIComponent(projectKeyOrId)}/statuses`,
+      );
+    },
+
+    /**
      * List projects the authenticated user can see. Used by the init
      * wizard to offer a project picker.
      *
