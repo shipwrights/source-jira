@@ -1,9 +1,10 @@
 // Minimal prompt helpers built on node:readline. No external deps.
 //
-// - prompt(question, { default, validate })   -> string
-// - promptSecret(question)                    -> string (input hidden)
-// - confirm(question, { default })            -> boolean (y/n)
-// - choose(question, items, { default })      -> selected item
+// - prompt(question, { default, validate })            -> string
+// - promptSecret(question)                             -> string (input hidden)
+// - confirm(question, { default })                     -> boolean (y/n)
+// - choose(question, items, { default })               -> selected item
+// - chooseMultiple(question, items, { defaults })      -> selected items[]
 
 import { createInterface } from "node:readline";
 import { stdin, stdout } from "node:process";
@@ -115,4 +116,56 @@ export async function choose(
   });
   const idx = Number.parseInt(ans, 10) - 1;
   return items[idx];
+}
+
+/**
+ * Multi-select prompt. Displays a numbered list with pre-selected items
+ * checkmarked. The user enters space- or comma-separated numbers to define
+ * their selection, or presses Enter to accept the defaults.
+ *
+ * Returns an array of the selected items (same objects as `items`).
+ */
+export async function chooseMultiple(
+  question,
+  items,
+  { defaults = [], format = (x) => x } = {},
+) {
+  if (items.length === 0) return [];
+  const defaultSet = new Set(defaults);
+
+  stdout.write(`${question}\n`);
+  for (let i = 0; i < items.length; i++) {
+    const checked = defaultSet.has(items[i]) ? "x" : " ";
+    stdout.write(`  ${String(i + 1).padStart(2, " ")}) [${checked}] ${format(items[i])}\n`);
+  }
+
+  const defaultNums = items
+    .map((item, i) => (defaultSet.has(item) ? String(i + 1) : null))
+    .filter(Boolean)
+    .join(" ");
+
+  const ans = await prompt(`Select numbers (space-separated)`, {
+    default: defaultNums || "none",
+    validate: (v) => {
+      if (!v || v === "none") return null;
+      for (const part of v.trim().split(/[\s,]+/).filter(Boolean)) {
+        const n = Number.parseInt(part, 10);
+        if (!Number.isInteger(n) || n < 1 || n > items.length) {
+          return `"${part}" is not a valid number (1–${items.length}).`;
+        }
+      }
+      return null;
+    },
+  });
+
+  if (!ans || ans === "none") return [];
+  return [
+    ...new Set(
+      ans
+        .trim()
+        .split(/[\s,]+/)
+        .filter(Boolean)
+        .map((p) => items[Number.parseInt(p, 10) - 1]),
+    ),
+  ];
 }
