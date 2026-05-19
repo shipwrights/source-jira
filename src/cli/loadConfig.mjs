@@ -60,6 +60,9 @@ export function loadConfig({ cwd = process.cwd() } = {}) {
     ...(fileConfig.status_mapping
       ? { status_mapping: fileConfig.status_mapping }
       : {}),
+    ...(fileConfig.pick_statuses
+      ? { pick_statuses: fileConfig.pick_statuses }
+      : {}),
   };
 }
 
