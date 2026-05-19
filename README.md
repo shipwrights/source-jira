@@ -11,13 +11,28 @@ npx @shipwrights/source-jira ls             # list backlog items
 npx @shipwrights/source-jira pick           # show the next item to work on
 ```
 
-`init` walks you through six prompts (host, email, token, project, JQL, field detection), verifies the connection against Jira, and writes:
+`init` walks you through eight prompts, verifies the connection against Jira, and writes:
 
 | File | Purpose |
 |---|---|
 | `.env.local` | `JIRA_HOST`, `JIRA_EMAIL`, `JIRA_API_TOKEN` (gitignored) |
-| `.shipwrights/jira.json` | non-secret config (host, email, jql, field mapping) |
+| `.shipwrights/jira.json` | non-secret config (host, email, jql, pick_statuses, status_mapping, field mapping) |
 | `.gitignore` | adds `.env.local` and `.shipwrights/` if missing |
+
+**Wizard steps:**
+
+1. **Host** — your Atlassian subdomain (e.g. `myorg.atlassian.net`)
+2. **Email** — your Atlassian account email (pre-filled from `git config user.email`)
+3. **API token** — paste a token from `id.atlassian.com` (input hidden)
+4. **Auth verify** — connection is tested immediately; actionable error printed on failure
+5. **Project** — pick from a live list of your projects
+6. **Sprint scope** — active sprints, a specific sprint, or no sprint filter
+7. **Assignee scope** — mine + unassigned, only mine, only unassigned, or anyone
+8. **Status columns** — two sub-steps:
+   - **Pick-from columns** (multi-select): which Jira statuses the orchestrator should pull items from. All statuses are listed grouped by category (To Do → In Progress → Done); everything outside the Done category is pre-selected. Enter space-separated numbers to change the selection.
+   - **Working column** (single-select): which status items move to when the orchestrator starts working on them. Defaults to the first In Progress category status.
+9. **JQL confirm** — the wizard shows the composed JQL (incorporating your status column choices) and lets you edit it before saving
+10. **Field detection** — auto-detects Story Points and Epic Link custom field IDs
 
 If something goes wrong (wrong subdomain, scoped token, etc.), the wizard prints a specific fix instead of just a raw HTTP status.
 
@@ -51,6 +66,14 @@ backlog:
       email_env: JIRA_EMAIL
       token_env: JIRA_API_TOKEN
       jql: 'project = SHOP AND status in ("Ready for Dev", "Refined") ORDER BY priority ASC'
+      # Optional: which statuses the orchestrator picks items from (informational;
+      # the JQL above is the authoritative filter).
+      pick_statuses:
+        - "Ready for Dev"
+        - "Refined"
+      # Optional: transition the issue when the orchestrator starts working.
+      status_mapping:
+        sliced: "In Progress"
   state_dir: docs/backlog/epics
 ```
 
@@ -69,20 +92,34 @@ The `BacklogSource` contract from `@shipwrights/core`:
 
 ## Status mapping
 
-Most Shipwright lifecycle states are internal artefacts that don't have a useful Jira counterpart. The adapter only transitions the Jira issue for three states:
+Most Shipwright lifecycle states are internal artefacts that don't have a useful Jira counterpart. The adapter only transitions the Jira issue for states that appear in `status_mapping`; everything else posts a comment.
 
-| Shipwright status | Jira action (default) |
+Default mapping (no `status_mapping` configured):
+
+| Shipwright status | Jira action |
 |---|---|
 | `refined` | Transition to **Ready for Dev** |
 | `ready-for-human-review` | Transition to **In Review** |
 | `shipped` | Transition to **Done** |
-| anything else (`sliced`, `built`, `integrated`, `tested`, `reviewed`) | Post a comment, no transition |
+| `sliced`, `built`, `integrated`, `tested`, `reviewed` | Post a comment, no transition |
 
-Override the mapping in `.shipwright.yml`:
+When you run `init` and choose a **working column**, the wizard adds a `sliced` entry to the mapping so the orchestrator transitions the issue as soon as it starts working:
+
+```json
+// .shipwrights/jira.json (written by init)
+{
+  "status_mapping": {
+    "sliced": "In Progress"
+  }
+}
+```
+
+Override or extend the mapping manually in `.shipwrights/jira.json` or `.shipwrights.yml`:
 
 ```yaml
 config:
   status_mapping:
+    sliced: "In Progress"
     refined: "In Progress"
     shipped: "Closed"
 ```
@@ -100,7 +137,7 @@ config:
 
 ## Status
 
-v0.4.0 — `init` wizard, full write-back surface (`markStatus`, `attachPR`), field auto-detection, enhanced healthcheck. End-to-end pilot-validated against a live Atlassian Cloud tenant.
+v0.5.1 — sprint + assignee scoping in `init`, status column selection (pick-from columns + working column), `currentUser` / `assignToCurrentUser`, actionable healthcheck errors. End-to-end pilot-validated against a live Atlassian Cloud tenant.
 
 ## Contributing
 
