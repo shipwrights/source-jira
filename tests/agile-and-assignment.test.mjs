@@ -22,6 +22,64 @@ function makeSource(stub, overrides = {}) {
   });
 }
 
+// ----- client.projectStatuses -----
+
+test("client.projectStatuses calls GET /project/{key}/statuses", async () => {
+  const stub = createFetchStub();
+  stub.on("GET", "/rest/api/3/project/AB/statuses", {
+    body: [
+      {
+        id: "10001",
+        name: "Story",
+        statuses: [
+          { id: "1", name: "To Do", statusCategory: { name: "To Do" } },
+          { id: "3", name: "In Progress", statusCategory: { name: "In Progress" } },
+          { id: "10000", name: "Done", statusCategory: { name: "Done" } },
+        ],
+      },
+    ],
+  });
+  const result = await makeClient(stub).projectStatuses("AB");
+  assert.equal(result.length, 1);
+  assert.equal(result[0].name, "Story");
+  assert.equal(result[0].statuses.length, 3);
+});
+
+test("client.projectStatuses URL-encodes the project key", async () => {
+  const stub = createFetchStub();
+  stub.on("GET", "/rest/api/3/project/MY%20PROJECT/statuses", { body: [] });
+  await makeClient(stub).projectStatuses("MY PROJECT");
+  stub.assertExhausted();
+});
+
+test("client.projectStatuses returns multiple issue types with their statuses", async () => {
+  const stub = createFetchStub();
+  stub.on("GET", "/rest/api/3/project/NVC/statuses", {
+    body: [
+      {
+        id: "10001",
+        name: "Story",
+        statuses: [
+          { id: "1", name: "To Do", statusCategory: { name: "To Do" } },
+          { id: "3", name: "In Progress", statusCategory: { name: "In Progress" } },
+        ],
+      },
+      {
+        id: "10002",
+        name: "Bug",
+        statuses: [
+          { id: "1", name: "To Do", statusCategory: { name: "To Do" } },
+          { id: "5", name: "CODE REVIEW", statusCategory: { name: "In Progress" } },
+        ],
+      },
+    ],
+  });
+  const result = await makeClient(stub).projectStatuses("NVC");
+  assert.equal(result.length, 2);
+  assert.equal(result[1].name, "Bug");
+  assert.equal(result[1].statuses[1].name, "CODE REVIEW");
+});
+
 // ----- client.boards -----
 
 test("client.boards hits the Agile API base (not /rest/api/3)", async () => {

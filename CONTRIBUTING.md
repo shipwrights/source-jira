@@ -97,4 +97,11 @@ By participating, you agree to abide by our [Code of Conduct](CODE_OF_CONDUCT.md
 
 ## Maintainer notes
 
-Currently a single maintainer (`@dacostaaboagye`). Once a second maintainer joins, the `main` branch protection will require one approval before merge. Until then, the maintainer self-merges after CI passes and verifying their own diff.
+Maintainers:
+
+| GitHub | Role |
+|---|---|
+| `@dacostaaboagye` | Maintainer |
+| `@abdulrashid232` | Contributor |
+
+`main` branch protection requires one approval before merge. Maintainers may self-merge after CI passes and verifying their own diff when no other maintainer is available.

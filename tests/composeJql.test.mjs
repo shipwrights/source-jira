@@ -80,3 +80,51 @@ test("composeJql: throws on specific sprint without name", () => {
     /sprint\.name required/,
   );
 });
+
+test("composeJql: pickStatuses replaces statusCategory != Done", () => {
+  const jql = composeJql({
+    projectKey: "NVC",
+    pickStatuses: ["Ready for Dev", "Refined"],
+  });
+  assert.equal(
+    jql,
+    'project = NVC AND status in ("Ready for Dev", "Refined")',
+  );
+});
+
+test("composeJql: pickStatuses works alongside sprint + assignee", () => {
+  const jql = composeJql({
+    projectKey: "NVC",
+    sprint: { kind: "active" },
+    assignee: { kind: "mine" },
+    pickStatuses: ["In Progress"],
+  });
+  assert.equal(
+    jql,
+    'project = NVC AND sprint in openSprints() AND assignee = currentUser() AND status in ("In Progress")',
+  );
+});
+
+test("composeJql: empty pickStatuses falls back to statusCategory != Done", () => {
+  const jql = composeJql({ projectKey: "NVC", pickStatuses: [] });
+  assert.equal(jql, "project = NVC AND statusCategory != Done");
+});
+
+test("composeJql: pickStatuses escapes embedded double quotes in status names", () => {
+  const jql = composeJql({
+    projectKey: "NVC",
+    pickStatuses: ['Waiting "external"'],
+  });
+  assert.match(jql, /status in \("Waiting \\"external\\""\)/);
+});
+
+test("composeJql: multiple pickStatuses are comma-separated", () => {
+  const jql = composeJql({
+    projectKey: "NVC",
+    pickStatuses: ["To Do", "In Progress", "In Review"],
+  });
+  assert.equal(
+    jql,
+    'project = NVC AND status in ("To Do", "In Progress", "In Review")',
+  );
+});

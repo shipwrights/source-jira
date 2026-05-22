@@ -30,6 +30,7 @@ import {
   promptSecret,
   confirm,
   choose,
+  chooseMultiple,
 } from "./prompt.mjs";
 import { composeJql } from "./composeJql.mjs";
 
@@ -113,11 +114,15 @@ export async function runInit({ cwd = process.cwd() } = {}) {
   // ----- 6b. assignment scope -----
   const assigneeChoice = await pickAssigneeScope();
 
-  // ----- 6c. compose + confirm JQL -----
+  // ----- 6c. status column selection -----
+  const { pickStatuses, workingStatus } = await pickStatusColumns(client, projectKey, sprintChoice);
+
+  // ----- 6d. compose + confirm JQL -----
   const proposedJql = composeJql({
     projectKey,
     sprint: sprintChoice,
     assignee: assigneeChoice,
+    pickStatuses: pickStatuses.map((s) => s.name),
   });
   const useDefault = await confirm(
     `\nProposed JQL:\n  ${proposedJql}\nOK?`,
@@ -162,6 +167,8 @@ export async function runInit({ cwd = process.cwd() } = {}) {
     host,
     email,
     jql,
+    ...(pickStatuses.length > 0 ? { pick_statuses: pickStatuses.map((s) => s.name) } : {}),
+    ...(workingStatus ? { status_mapping: { sliced: workingStatus } } : {}),
     ...(Object.keys(fieldMapping).length > 0 ? { field_mapping: fieldMapping } : {}),
     _generated_by: "npx @shipwrights/source-jira init",
     _generated_at: new Date().toISOString(),
@@ -271,6 +278,119 @@ async function pickAssigneeScope() {
     { format: (o) => `${o.label.padEnd(40)} ${o.jqlPreview}` },
   );
   return picked.value;
+}
+
+async function pickStatusColumns(client, projectKey, sprintChoice) {
+  const sprintKind = sprintChoice?.kind;
+  let statuses = [];
+
+  if (sprintKind === "active" || sprintKind === "specific") {
+    // Primary path: collect the unique statuses from issues in the sprint.
+    const sprintJql = sprintKind === "active"
+      ? `project = ${projectKey} AND sprint in openSprints()`
+      : `project = ${projectKey} AND sprint = "${sprintChoice.name.replace(/"/g, '\\"')}"`;
+
+    stdout.write("\nFetching statuses from active sprint ... ");
+    try {
+      const issues = await client.searchJqlAll({
+        jql: sprintJql,
+        fields: ["status"],
+        maxResults: 100,
+      });
+      const seen = new Set();
+      for (const issue of issues) {
+        const s = issue.fields?.status;
+        if (s && !seen.has(s.id)) {
+          seen.add(s.id);
+          statuses.push(s);
+        }
+      }
+      stdout.write(`${statuses.length} found\n`);
+    } catch {
+      stdout.write("skipped (couldn't fetch sprint issues)\n");
+      return { pickStatuses: [], workingStatus: null };
+    }
+  } else {
+    // No sprint was selected (or none was found). Try the active sprint first
+    // so statuses reflect what's actually in flight; fall back to project
+    // statuses if there are no active sprint issues.
+    stdout.write("\nFetching statuses from active sprint ... ");
+    try {
+      const issues = await client.searchJqlAll({
+        jql: `project = ${projectKey} AND sprint in openSprints()`,
+        fields: ["status"],
+        maxResults: 100,
+      });
+      const seen = new Set();
+      for (const issue of issues) {
+        const s = issue.fields?.status;
+        if (s && !seen.has(s.id)) {
+          seen.add(s.id);
+          statuses.push(s);
+        }
+      }
+      stdout.write(`${statuses.length} found\n`);
+    } catch {
+      // Active sprint query failed — swallow and fall through to project statuses.
+    }
+
+    if (statuses.length === 0) {
+      stdout.write("none found, falling back to project statuses ... ");
+      try {
+        const byIssueType = (await client.projectStatuses(projectKey)) ?? [];
+        const seen = new Set();
+        for (const issueType of byIssueType) {
+          for (const s of issueType.statuses ?? []) {
+            if (!seen.has(s.id)) {
+              seen.add(s.id);
+              statuses.push(s);
+            }
+          }
+        }
+        stdout.write(`${statuses.length} found\n`);
+      } catch {
+        stdout.write("skipped\n");
+        return { pickStatuses: [], workingStatus: null };
+      }
+    }
+  }
+
+  if (statuses.length === 0) {
+    return { pickStatuses: [], workingStatus: null };
+  }
+
+  // Sort by workflow category: To Do → In Progress → Done → other
+  const categoryOrder = { "To Do": 0, "In Progress": 1, "Done": 2 };
+  statuses.sort((a, b) => {
+    const ac = categoryOrder[a.statusCategory?.name] ?? 3;
+    const bc = categoryOrder[b.statusCategory?.name] ?? 3;
+    if (ac !== bc) return ac - bc;
+    return a.name.localeCompare(b.name);
+  });
+
+  const formatStatus = (s) =>
+    `${s.name.padEnd(30)}  [${s.statusCategory?.name ?? "?"}]`;
+
+  // Default pick-from: everything that isn't "Done" category
+  const notDone = statuses.filter((s) => s.statusCategory?.name !== "Done");
+
+  const pickStatuses = await chooseMultiple(
+    "\nWhich statuses should the orchestrator pick items from?",
+    statuses,
+    { defaults: notDone, format: formatStatus },
+  );
+
+  // Default working status: first "In Progress" category item, else first item
+  const inProgress = statuses.filter((s) => s.statusCategory?.name === "In Progress");
+  const workOnPool = inProgress.length > 0 ? inProgress : statuses;
+
+  const workOnItem = await choose(
+    "\nWhich status should items move to when the orchestrator starts working?",
+    workOnPool,
+    { format: formatStatus },
+  );
+
+  return { pickStatuses, workingStatus: workOnItem.name };
 }
 
 function detectFields(allFields) {
